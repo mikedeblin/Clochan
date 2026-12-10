@@ -33,6 +33,8 @@ from textual.color import Color
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Static, Button
 
+# Arch (2026-12-10): clochan's own version, shown in the title bar next to BASALT's.
+CLOCHAN_VERSION = "0.1.0"
 
 # Color profile: truecolor terminals get the hex palette, plain ttys get 16-color names.
 # Do NOT force COLORTERM here; detect it honestly so tty falls back to the 16-color profile.
@@ -459,9 +461,10 @@ class Clochan(App):
         self._app_start = time.time()  # session start, for "since clochan launched"
 
     def _title_text(self):
-        # Arch (2026-12-10): show the basalt version after BASALT once known (engine.version).
+        # Arch (2026-12-10): clochan version next to the basalt version so Mike can tell builds apart.
         v = getattr(self, "basalt_ver", None)
-        return f"BASALT  v{v}" if v else "BASALT"
+        base = f"BASALT  v{v}" if v else "BASALT"
+        return f"clochan v{CLOCHAN_VERSION}  ·  {base}"
 
     # Arch (2026-12-10): custom footer bar.
     # WHAT: bottom line "[q] Quit  [t] Theme (name)  [l] Launch  [k] Stop"; theme name lives here.
