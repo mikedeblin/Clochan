@@ -54,4 +54,12 @@ MIT
 
 Copyright (c) 2026 Mike Deblin
 
+## Disclaimer
+
+This software is provided "as is", without warranty of any kind, express or implied,
+including but not limited to the warranties of merchantability and fitness for a
+particular purpose. The authors and copyright holders disclaim all liability for any
+direct, indirect, incidental or consequential damages arising from the use or
+inability to use this software.
+
 *Generated with Arch (Hermes) qwen4-35b-a3b-ud-q4_k_xl*
