@@ -637,9 +637,15 @@ class Clochan(App):
         if not busy and su == "ready" and not self._ready_notified:
             self._ready_notified = True
             self.notify("basalt ready")
-        names = {i: (g.get("name") or "gpu")
-                 for i, g in enumerate((m.get("hardware_static") or {}).get("gpus") or [])}
-        gpus = list(enumerate(hw.get("gpus") or []))
+        # Arch (2026-12-10): identify GPUs by index (matches the basalt config) and sort by it.
+        # WHAT: name lookup keyed by gpu.index; live gpus sorted ascending by index. WHY: the live
+        #   array order is not by index and both cards share a model, so the index is the only
+        #   reliable way to tell them apart and map a panel row to a config device.
+        name_by_index = {g.get("index"): (g.get("name") or "gpu")
+                         for g in ((m.get("hardware_static") or {}).get("gpus") or [])}
+        gpus = sorted(enumerate(hw.get("gpus") or []),
+                      key=lambda t: (t[1].get("index")
+                                     if t[1].get("index") is not None else float("inf")))
 
         W = self.screen.size.width or 80
         two = W >= 110
@@ -699,9 +705,11 @@ class Clochan(App):
         mem.append(f"total: VRAM {_gib(vram_total)}  RAM {_gib(hw.get('ram_total') or 0)}\n",
                    style=DIM)
         for i, g in gpus:
+            idx = g.get("index")
             total, zones = _gpu_mem_zones(g)
-            mem.append_text(mem_line(short_name(names.get(i, g.get("name", "gpu"))),
-                                     total, zones, g.get("mem_used") or 0, width=bar_w,
+            # Arch (2026-12-10): label by GPU index so the bar maps to a config device.
+            label = f"GPU{idx}" if idx is not None else short_name(g.get("name") or "gpu")
+            mem.append_text(mem_line(label, total, zones, g.get("mem_used") or 0, width=bar_w,
                                      base=C("#9ece6a", "green")))
             mem.append("\n")
         rtotal, rzones = _ram_zones(hw)
@@ -714,9 +722,12 @@ class Clochan(App):
         for _idx, (i, g) in enumerate(gpus):
             if _idx:  # dim divider between GPU blocks (no extra blank line)
                 gp.append("─" * 46 + "\n", style=DIM)
-            nm = short_name(names.get(i, g.get("name", "gpu")))
+            gidx = g.get("index")
+            nm = short_name(name_by_index.get(gidx, g.get("name") or "gpu"))
+            # Arch (2026-12-10): prefix the GPU index so the block maps to a config device.
+            tag = f"GPU{gidx}  " if gidx is not None else ""
             parts = g.get("vram_parts") or {}
-            gp.append(f"{nm}  ", style=f"bold {FG}")
+            gp.append(f"{tag}{nm}  ", style=f"bold {FG}")
             gp.append(f"load {g.get('util','-')}%  ", style=FG)
             pw, pl = g.get("power"), g.get("power_limit")
             gp.append(f"{round(pw,1) if isinstance(pw,(int,float)) else pw}/"
