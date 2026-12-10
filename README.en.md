@@ -24,20 +24,7 @@
 metrics, memory, expert map, and launching basalt with one command. It is read-only against
 `/metrics` — it never writes to the engine.
 
-```
-╭─ OVERVIEW ────────────────────╮  ╭─ EXPERTS ────────────────╮
-│ DECODE 47.1  PREFILL 1909     │  │ ■ VRAM 43.3%  ■ peer 24.5%│
-│ state idle   slots 1/1        │  │ ■ CPU  32.2%  ■ SSD  0.0%│
-╰───────────────────────────────╯  ╰───────────────────────────╯
-╭─ MEMORY ──────────────────────╮  ╭─ EXPERT MAP ──────────────╮
-│ RTX 5060 Ti ████░░░░ 94%      │  │ ■■■■■□□■■■■■■□□□■■■□□    │
-│ SYSTEM RAM  ███░░░░░░ 62%     │  │ □□■■■■■■■■□□■■■■■■□□     │
-╰───────────────────────────────╯  ╰───────────────────────────╯
-╭─ SLOT ────────────────────────╮  ╭─ GRAPHS ──────────────────╮
-│ CURRENT 47.1 tok/s  ttft 2.4s │  │ decode  ▁▂▃▅▇▅▃▂▁▂▃▅▇    │
-│ draft 73% accepted  win 2.4   │  │ gpu util ▁▁▂▃▃▇▅▃▂▁▁     │
-╰───────────────────────────────╯  ╰───────────────────────────╯
-```
+![Dashboard](clochan.png)
 
 ## How to run
 
