@@ -341,7 +341,9 @@ def mem_line(label, total, zones, used, width=30, base="#7aa2f7"):
     used_cells = int(round((used / total) * width)) if total else 0
     for x in range(width):
         if x < used_cells:
-            tt = x / used_cells if used_cells else 0
+            # Arch (2026-12-10): flip gradient to match ctx_line (dark left -> light right),
+            # so a low-usage bar reads dark and a high one brightens. Was light->dark.
+            tt = 1 - (x / used_cells) if used_cells else 0
             t.append("█", style=_shade(base, tt) if TRUECOLOR else base)
         else:
             t.append("░", style=DIM)
@@ -350,6 +352,27 @@ def mem_line(label, total, zones, used, width=30, base="#7aa2f7"):
     t.append(f"{_gib(total)}  ", style=DIM)
     pct = min(100, int(used / total * 100)) if total else 0
     t.append(f"{pct}%", style=f"bold {C('#bb9af7', 'magenta')}")
+    return t
+
+
+# Arch (2026-12-10): context gradient bar (VRAM-style).
+# WHAT: fill = usage%; gradient runs dark(left) -> light(right) so a small context reads dark
+#   and a large one brightens. WHY: Mike wants context as a gradient, "the less the darker".
+# TRIED-REJECTED: plain text line (magnitude not visible at a glance).
+def ctx_line(ptok, maxtok, width=20, base=None):
+    base = base or C("#9ece6a", "green")
+    t = Text()
+    t.append("context  ", style=f"bold {FG}")
+    frac = (ptok / maxtok) if maxtok else 0.0
+    used = int(round(frac * width))
+    for x in range(width):
+        if x < used:
+            tt = 1 - (x / used) if used else 0  # left dark -> right light
+            t.append("█", style=_shade(base, tt) if TRUECOLOR else base)
+        else:
+            t.append("░", style=DIM)
+    t.append(f" {ptok/1000:.1f}K / {maxtok/1000:.0f}K", style=DIM)
+    t.append(f" · {int(frac*100)}%\n", style=f"bold {C('#bb9af7','magenta')}")
     return t
 
 
@@ -393,10 +416,13 @@ class Clochan(App):
         self.url = url
         self.proc = None  # basalt process we spawned (so we may stop it on exit)
         self.ext_pid = None  # pid of an already-running basalt, detected at mount
+        self.basalt_ver = None  # engine.version from /metrics, shown in the title
         self._ready_notified = False  # fire "basalt ready" notify once on load complete
 
     def _title_text(self):
-        return "BASALT"
+        # Arch (2026-12-10): show the basalt version after BASALT once known (engine.version).
+        v = getattr(self, "basalt_ver", None)
+        return f"BASALT  v{v}" if v else "BASALT"
 
     # Arch (2026-12-10): custom footer bar.
     # WHAT: bottom line "[q] Quit  [t] Theme (name)  [l] Launch  [k] Stop"; theme name lives here.
@@ -593,6 +619,14 @@ class Clochan(App):
         live = m.get("live") or {}
         hw = m.get("hardware") or {}
         eng = m.get("engine") or {}
+        # Arch (2026-12-10): refresh the title with the basalt version when it changes.
+        ver = eng.get("version")
+        if ver is not None and str(ver) != str(self.basalt_ver):
+            self.basalt_ver = ver
+            try:
+                self.query_one("#title").update(self._title_text())
+            except Exception:
+                pass
         tot = m.get("totals") or {}
         reqs = m.get("requests") or []
         # Arch (2026-12-10): load badge. WHAT: LOADING… until startup.state=="ready" and no warm
@@ -778,13 +812,25 @@ class Clochan(App):
         sl.append(f"{_f1(dec) if dec is not None else '-'} tok/s", style=f"bold {C('#9ece6a','green')}")
         sl.append(f"   ttft {_f1(cur.get('ttft_s'))}s   elapsed {_f1(live.get('elapsed_s'))}s\n", style=FG)
         sl.append(f"output   {_fi(live.get('generated'))} tok   "
-                  f"prompt {_fi(live.get('prompt_tokens'))} tok\n", style=FG)
+                  f"prompt {_fi(live.get('prompt_tokens') or cur.get('prompt_tokens') or 0)} tok\n",
+                  style=FG)
         eng_max = eng.get("max_context") or 0
-        ptok = live.get("prompt_tokens") or 0
+        # Arch (2026-12-10): context must not blank when idle. live.prompt_tokens resets to 0
+        #   between requests; fall back to the last request's prompt_tokens so the bar is sticky.
+        ptok = live.get("prompt_tokens") or cur.get("prompt_tokens") or 0
         if eng_max:
-            sl.append(f"context  {ptok/1000:.1f}K / {eng_max/1000:.0f}K · {ptok/eng_max*100:.0f}%\n", style=FG)
-        # note: requests[].reused is cumulative, not per-request; prompt-cache hit not reliably in /metrics
-        sl.append(f"read     {_fi(ptok)} tok in {_f1((cur.get('prompt_ms') or 0)/1000)}s\n", style=FG)
+            # Arch (2026-12-10): context as gradient bar (dark->light by usage); see ctx_line.
+            sl.append_text(ctx_line(ptok, eng_max, width=max(8, colw - 30)))
+        # Arch (2026-12-10): cache block, mirrors web Slots "Cache". WHAT: hit=reused/prompt,
+        #   prefix=reused, read=prompt-reused, time=prompt_ms. WHY: Mike asked for these fields.
+        #   (the old note "reused is cumulative" was wrong — it is the per-request cached prefix.)
+        reused = cur.get("reused") or 0
+        cptok = cur.get("prompt_tokens") or ptok
+        if cptok:
+            sl.append(f"cache    {reused / cptok * 100:.0f}% hit   prefix {reused/1000:.0f}K\n",
+                      style=FG)
+        sl.append(f"read     {max(0, cptok - reused)} tok in "
+                  f"{_f1((cur.get('prompt_ms') or 0)/1000)}s\n", style=FG)
         dacc, doff = cur.get("drafts_accepted"), cur.get("drafts_offered")
         if doff:
             sl.append(f"draft    {dacc/doff*100:.0f}% accepted · win {_f1(cur.get('draft_len'))} · "
