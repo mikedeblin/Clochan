@@ -1,0 +1,15 @@
+# Python
+__pycache__/
+*.py[cod]
+
+# virtualenv
+.venv/
+
+# runtime / logs
+basalt_launch.log
+*.log
+
+# editor & OS temp
+*.swp
+*~
+.DS_Store
