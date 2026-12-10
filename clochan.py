@@ -730,8 +730,13 @@ class Clochan(App):
         t.append(f"req {rq}   ", style=FG)
         t.append(f"prompt {pr/1e6:.2f}M   ", style=FG)
         t.append(f"out {wr/1e3:.1f}K   ", style=FG)
-        t.append(f"cache {reused/1e6:.2f}M   ", style=DIM)
-        t.append(f"read {pms/3.6e6:.2f}h   gen {dms/3.6e6:.2f}h\n", style=DIM)
+        t.append(f"cache {reused/1e6:.2f}M\n", style=DIM)
+        t.append(f"read {pms/3.6e6:.2f}h   gen {dms/3.6e6:.2f}h   ", style=DIM)
+        # Arch (2026-12-10): average speeds, same formulas as basalt web Totals:
+        #   read = (prompt - reused) / prompt_ms,   gen = written / decode_ms.
+        rs = (pr - reused) * 1000.0 / pms if pms > 0 else 0.0
+        gs = wr * 1000.0 / dms if dms > 0 else 0.0
+        t.append(f"read {rs:,.0f} tok/s   gen {gs:,.1f} tok/s\n", style=FG)
 
     def poll(self):
         try:
