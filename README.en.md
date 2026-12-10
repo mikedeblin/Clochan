@@ -1,4 +1,4 @@
-# clochan
+# Clochan
 
 [Русский](README.md) | English
 
