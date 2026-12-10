@@ -21,6 +21,7 @@ import json
 import os
 import re
 import signal
+import sqlite3
 import subprocess
 import sys
 import time
@@ -139,6 +140,34 @@ LAUNCH_LOG = os.path.expanduser("~/projects/clochan/basalt_launch.log")
 # first-run settings: paths are collected once by the wizard, then read from this file
 CONFIG_DIR = os.path.expanduser("~/.config/clochan")
 CONFIG_PATH = os.path.join(CONFIG_DIR, "config.json")
+
+# Arch (2026-12-10): usage accounting - tokens used while clochan runs.
+# WHAT: SQLite store of /metrics totals deltas; [u] panel shows today/session/recent days.
+# WHY: basalt Totals are since-engine-start, not per-day/session; Mike wants clochan-usage.
+USAGE_FIELDS = ("requests", "prompt", "reused", "written", "prompt_ms", "decode_ms")
+
+
+def _usage_db():
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    con = sqlite3.connect(os.path.join(CONFIG_DIR, "usage.db"))
+    con.execute("CREATE TABLE IF NOT EXISTS usage("
+                "ts REAL, day TEXT, requests INTEGER, prompt INTEGER, reused INTEGER,"
+                "written INTEGER, prompt_ms REAL, decode_ms REAL)")
+    con.commit()
+    return con
+
+
+def _usage_write(delta):
+    if not delta:
+        return
+    con = _usage_db()
+    con.execute("INSERT INTO usage(ts,day,requests,prompt,reused,written,prompt_ms,decode_ms)"
+                " VALUES(?,?,?,?,?,?,?,?)",
+                (time.time(), time.strftime("%Y-%m-%d"),
+                 delta.get("requests", 0), delta.get("prompt", 0), delta.get("reused", 0),
+                 delta.get("written", 0), delta.get("prompt_ms", 0), delta.get("decode_ms", 0)))
+    con.commit()
+    con.close()
 CFG = {"basalt_bin": BASALT_BIN, "basalt_config": BASALT_CONFIG, "url": URL_DEFAULT}
 
 # ---- theme (mutable globals so poll() re-renders with the active palette) ----
@@ -406,10 +435,16 @@ class Clochan(App):
     #dialog-box { width: 62; height: auto; border: round #7aa2f7;
                   background: #1a1b26; padding: 1 2; }
     #dialog-btns { height: auto; width: 100%; align: center middle; margin-top: 1; }
+    #usage { display: none; position: absolute; width: 100%; height: 100%;
+             align: center middle; }
+    #usage.on { display: block; }
+    #usage-box { width: 80; height: auto; max-height: 92%; border: round #7aa2f7;
+                 background: #1a1b26; padding: 1 2; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("t", "theme", "Theme"),
                 ("l", "launch", "Launch basalt"), ("k", "stop", "Stop basalt"),
-                ("left", "nav_left", ""), ("right", "nav_right", "")]
+                ("left", "nav_left", ""), ("right", "nav_right", ""),
+                ("u", "usage", "Usage"), ("escape", "dismiss_usage", "")]
 
     def __init__(self, url, **kw):
         super().__init__(**kw)
@@ -418,6 +453,10 @@ class Clochan(App):
         self.ext_pid = None  # pid of an already-running basalt, detected at mount
         self.basalt_ver = None  # engine.version from /metrics, shown in the title
         self._ready_notified = False  # fire "basalt ready" notify once on load complete
+        # Arch (2026-12-10): usage accounting state.
+        self._cur_totals = None       # latest totals snapshot (set in poll)
+        self._last_totals = None      # baseline for deltas; first totals on start
+        self._app_start = time.time()  # session start, for "since clochan launched"
 
     def _title_text(self):
         # Arch (2026-12-10): show the basalt version after BASALT once known (engine.version).
@@ -431,7 +470,7 @@ class Clochan(App):
         t = Text()
         t.append("[q] Quit   [t] Theme (", style=DIM)
         t.append(THEMES[THEME_I]["name"], style=ACC)
-        t.append(")   [l] Launch   [k] Stop basalt", style=DIM)
+        t.append(")   [l] Launch   [k] Stop basalt   [u] Usage", style=DIM)
         try:
             self.query_one("#foot").update(t)
         except Exception:
@@ -483,6 +522,10 @@ class Clochan(App):
                 with Horizontal(id="dialog-btns"):
                     yield Button("leave running", id="leave", variant="primary")
                     yield Button("stop basalt", id="stop", variant="error")
+        # Arch (2026-12-10): Usage overlay panel, toggled by [u], closed by Esc.
+        with Vertical(id="usage"):
+            with Vertical(id="usage-box"):
+                yield Static("", id="usage-body")
         yield Static("", id="foot")
 
     def on_mount(self):
@@ -497,6 +540,7 @@ class Clochan(App):
         if self.proc is None and server_up(self.url):
             self.ext_pid = _port_pid()
         self.set_interval(1.0, self.poll)
+        self.set_interval(15.0, self._flush_usage)  # Arch: persist usage deltas periodically
         self.poll()
 
     def action_launch(self):
@@ -573,6 +617,7 @@ class Clochan(App):
             self.query_one("#dialog").add_class("on")
             self.query_one("#leave").focus()
         else:
+            self._flush_usage()
             self.exit()
 
     def action_nav_left(self):
@@ -592,10 +637,12 @@ class Clochan(App):
     def on_button_pressed(self, ev):
         if ev.button.id == "leave":
             self.query_one("#dialog").remove_class("on")
+            self._flush_usage()
             self.exit()
         elif ev.button.id == "stop":
             self._stop_proc()
             self.query_one("#dialog").remove_class("on")
+            self._flush_usage()
             self.exit()
 
     def action_theme(self):
@@ -609,6 +656,82 @@ class Clochan(App):
         w = self.p.get(title)
         if w is not None:
             w.update(content)
+
+    # Arch (2026-12-10): usage accounting - delta flush, [u] panel, aggregates.
+    def _flush_usage(self):
+        cur, last = self._cur_totals, self._last_totals
+        if not cur or last is None:
+            return
+        delta = {}
+        for f in USAGE_FIELDS:
+            try:
+                d = max(0.0, float(cur.get(f, 0)) - float(last.get(f, 0)))
+            except (TypeError, ValueError):
+                d = 0.0
+            if d:
+                delta[f] = d
+        if delta:
+            try:
+                _usage_write(delta)
+            except Exception:
+                pass
+        self._last_totals = dict(cur)
+
+    def action_usage(self):
+        u = self.query_one("#usage")
+        if "on" in (u.classes or []):
+            u.remove_class("on")
+        else:
+            self._refresh_usage()
+            u.add_class("on")
+
+    def action_dismiss_usage(self):
+        u = self.query_one("#usage")
+        if "on" in (u.classes or []):
+            u.remove_class("on")
+
+    def _refresh_usage(self):
+        t = Text()
+        try:
+            con = _usage_db()
+        except Exception as e:
+            self.query_one("#usage-body").update(f"usage db error: {e}")
+            return
+        today = time.strftime("%Y-%m-%d")
+        agg = ("SELECT COALESCE(SUM(requests),0),COALESCE(SUM(prompt),0),COALESCE(SUM(reused),0),"
+               "COALESCE(SUM(written),0),COALESCE(SUM(prompt_ms),0),COALESCE(SUM(decode_ms),0) ")
+        sess_row = con.execute(agg + "FROM usage WHERE ts>=?", (self._app_start,)).fetchone()
+        day_row = con.execute(agg + "FROM usage WHERE day=?", (today,)).fetchone()
+        t.append("USAGE  (tokens used while clochan runs)\n\n", style=f"bold {ACC}")
+        t.append(f"today {today}\n", style=FG)
+        self._usage_line(t, day_row)
+        t.append(f"\nsession (since {time.strftime('%H:%M', time.localtime(self._app_start))})\n",
+                 style=FG)
+        self._usage_line(t, sess_row)
+        t.append("\nrecent days\n", style=FG)
+        try:
+            rows = con.execute("SELECT day,SUM(requests),SUM(prompt),SUM(written) FROM usage"
+                               " GROUP BY day ORDER BY day DESC LIMIT 7").fetchall()
+            for day, rq, pr, wr in rows:
+                t.append(f"  {day}  ", style=DIM)
+                t.append(f"prompt {pr/1e6:6.2f}M   out {wr/1e3:7.1f}K   req {rq}\n", style=FG)
+        except Exception:
+            pass
+        con.close()
+        t.append("\n[esc] close   [u] toggle", style=DIM)
+        try:
+            self.query_one("#usage-body").update(t)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _usage_line(t, row):
+        rq, pr, reused, wr, pms, dms = row
+        t.append(f"req {rq}   ", style=FG)
+        t.append(f"prompt {pr/1e6:.2f}M   ", style=FG)
+        t.append(f"out {wr/1e3:.1f}K   ", style=FG)
+        t.append(f"cache {reused/1e6:.2f}M   ", style=DIM)
+        t.append(f"read {pms/3.6e6:.2f}h   gen {dms/3.6e6:.2f}h\n", style=DIM)
 
     def poll(self):
         try:
@@ -628,6 +751,10 @@ class Clochan(App):
             except Exception:
                 pass
         tot = m.get("totals") or {}
+        # Arch (2026-12-10): snapshot totals for usage deltas; first snapshot is the baseline.
+        self._cur_totals = tot
+        if self._last_totals is None:
+            self._last_totals = dict(tot)
         reqs = m.get("requests") or []
         # Arch (2026-12-10): load badge. WHAT: LOADING… until startup.state=="ready" and no warm
         # state, then READY + one-time notify. WHY: Mike couldn't tell when expert loading ended.
