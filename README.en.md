@@ -20,9 +20,11 @@
 
 
 `clochan` is a console dashboard and launcher for the local **Basalt** inference engine
-(`http://127.0.0.1:8080`). It replaces the multi-tab web UI with a single screen: engine
-metrics, memory, expert map, and launching basalt with one command. It is read-only against
-`/metrics` — it never writes to the engine.
+(`http://127.0.0.1:8080`). It folds everything the web UI spreads across tabs — overview
+(decode/prefill, context, cache), experts, hardware (load, power, PCIe), requests, history
+and totals — into one screen with btop-like area charts. It can launch and stop basalt,
+switch between 8 themes, and track token usage while it runs. Read-only against `/metrics`
+and `/health`; it never writes to the engine.
 
 ![Dashboard](clochan.png)
 
@@ -32,6 +34,7 @@ metrics, memory, expert map, and launching basalt with one command. It is read-o
 python -m venv .venv && .venv/bin/pip install textual
 .venv/bin/python clochan.py            # monitor an already-running basalt
 .venv/bin/python clochan.py --launch   # start basalt then monitor
+.venv/bin/python clochan.py --url http://host:port   # point at another engine address
 ```
 
 On the first run a wizard asks for the basalt binary and config paths and saves them to
