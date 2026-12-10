@@ -37,9 +37,13 @@ python -m venv .venv && .venv/bin/pip install textual
 On the first run a wizard asks for the basalt binary and config paths and saves them to
 `~/.config/clochan/config.json`; later runs read the paths from that file.
 
-Keys: `q` quit, `t` theme, `l` launch basalt, `k` stop basalt. On exit clochan finds the
-basalt (its own, or one running on its port) and offers to leave it running or stop it; the
-dialog navigates with left/right arrows, Enter to choose.
+Keys: `q` quit, `t` theme, `l` launch basalt, `k` stop basalt, `u` Usage. On exit clochan
+finds the basalt (its own, or one running on its port) and offers to leave it running or stop
+it; the dialog navigates with left/right arrows, Enter to choose.
+
+While clochan is open it tracks usage: `u` opens the Usage panel (today / current session /
+by day) with prompt/output/cache tokens, time, and average read & generation speeds. Deltas
+are stored in SQLite at `~/.config/clochan/usage.db` and survive restarts.
 
 ## License
 
