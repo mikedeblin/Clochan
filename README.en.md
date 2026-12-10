@@ -45,4 +45,6 @@ dialog navigates with left/right arrows, Enter to choose.
 
 MIT
 
+Copyright (c) 2026 Mike Deblin
+
 *Generated with Arch (Hermes) qwen4-35b-a3b-ud-q4_k_xl*

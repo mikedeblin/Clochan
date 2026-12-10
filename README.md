@@ -44,4 +44,6 @@ python -m venv .venv && .venv/bin/pip install textual
 
 MIT
 
+Copyright (c) 2026 Mike Deblin
+
 *Сгенерировано с Arch (Hermes) qwen4-35b-a3b-ud-q4_k_xl*
