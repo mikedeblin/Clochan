@@ -723,8 +723,14 @@ class Clochan(App):
                       f"{round(pl,1) if isinstance(pl,(int,float)) else pl}W  ", style=DIM)
             gp.append(f"{g.get('temp','-')}°C\n", style="#e0af68")
             rx, tx = g.get("pcie_rx_mb"), g.get("pcie_tx_mb")
+            # Arch (2026-12-10): show PCIe link width+gen (e.g. "x8 Gen4") beside the traffic.
+            # WHAT: pcie_width / pcie_gen from /metrics. WHY: Mike wants the bus in HARDWARE.
+            #   (temp and rx/tx traffic were already rendered; this adds the link itself.)
+            w, gen = g.get("pcie_width"), g.get("pcie_gen")
+            link = f"x{w} Gen{gen}" if w is not None else "-"
             gp.append(f"  gfx {g.get('sm_clock','-')}MHz  mem {g.get('mem_clock','-')}MHz  "
-                      f"pcie rx {round(rx,1) if isinstance(rx,(int,float)) else rx} "
+                      f"pcie {link}  "
+                      f"rx {round(rx,1) if isinstance(rx,(int,float)) else rx} "
                       f"tx {round(tx,1) if isinstance(tx,(int,float)) else tx}MB\n", style=DIM)
             gp.append(f"  vram {_gib(g.get('mem_used') or 0)}/{_gib(g.get('mem_total') or 0)}  "
                       f"exp {parts.get('experts',0)/2**20:.0f}M kv {parts.get('kv',0)/2**20:.0f}M "
